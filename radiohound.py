@@ -1,5 +1,5 @@
 """
-radiohound -- built against Randy's API (radiohound_app master, Nov 2026).
+radiohound -- built to talk to API in radiohound_app 
 All frequencies are Hz, in requests and responses.
 """
 
@@ -75,7 +75,7 @@ class ScanResult:
 
     def __init__(self, response_json):
         self.raw = response_json
-        # Power per frequency bin, watts (per Chris, Oct 2026). Nominal
+        # Power per frequency bin, watts. Nominal
         # only on nodes without calibration data.
         self.data = _decode(response_json)
         self.mac_address = response_json["mac_address"]
@@ -109,7 +109,6 @@ class RawResult:
 
     def __init__(self, response_json):
         self.raw = response_json
-        # Units unconfirmed (asked Randy). Complex dtype on IQ nodes, if any.
         self.samples = _decode(response_json)
         self.mac_address = response_json.get("mac_address")
         self.timestamp = response_json["timestamp"]

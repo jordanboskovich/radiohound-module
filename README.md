@@ -2,8 +2,7 @@
 
 A Python module giving experimenters a simple, synchronous interface to
 RadioHound sensor nodes — no MQTT callback handling required. Built for Notre Dame's
-Wireless Institute, replacing Icarus's non-scriptable web
-dashboard and hand-rolled MQTT as the way to run experiments.
+Wireless Institute.
 
 Owner: Jordan Boskovich · RadioHound STRAND, Fall 2026.
 
