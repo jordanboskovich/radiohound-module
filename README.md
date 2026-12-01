@@ -1,8 +1,8 @@
 # radiohound-module
 
 A Python module giving experimenters a simple, synchronous interface to
-RadioHound sensor nodes — no MQTT callback handling required. Built for the
-Wireless Institute (Notre Dame), replacing Icarus's non-scriptable web
+RadioHound sensor nodes — no MQTT callback handling required. Built for Notre Dame's
+Wireless Institute, replacing Icarus's non-scriptable web
 dashboard and hand-rolled MQTT as the way to run experiments.
 
 Owner: Jordan Boskovich · RadioHound STRAND, Fall 2026.
@@ -27,8 +27,6 @@ stepped by the server or the node. All frequencies are Hz.
   - `get_node()`, `is_online()`, `nodestats()` — node status and capabilities
 - [test_radiohound.py](test_radiohound.py) — offline tests with a fake
   `requests.get`; run `python3 test_radiohound.py`.
-- `CONTEXT.md` — full project context, findings log and open questions.
-  Kept locally; not tracked in this repo.
 
 ## Design
 
@@ -81,7 +79,7 @@ for w in sweep(MAC, fmin=2.4e9, fmax=2.5e9, doBlock=False):
     plt.plot(w.frequencies / 1e6, w.data); plt.pause(0.01)
     if w.data.max() > threshold_w:
         print("signal near", w.frequencies[w.data.argmax()] / 1e6, "MHz")
-        break
+        break                        # closes the connection, which stops the sweep
 ```
 
 **6. Full sweep, then join the windows into one spectrum**
@@ -119,7 +117,7 @@ for batch, gain in enumerate([0, 3, 6, 9]):
 **9. Error handling for long unattended runs**
 ```python
 try:
-    result = sweep(MAC, fmin=24e6, fmax=1.7e9, strict=True)
+    result = sweep(MAC, fmin=400e6, fmax=1.7e9, strict=True)
 except SweepIncomplete as e:
     print("sweep stopped early:", e.error)
     result = e.results            # keep what was captured

@@ -4,6 +4,7 @@ is sent to a server. Run with `python3 test_radiohound.py` (or pytest).
 """
 
 import base64
+import gc
 import json
 import warnings
 
@@ -290,19 +291,81 @@ def test_sweep_stream_yields_live():
     assert stream.complete is True and stream.segments == 2
 
 
-def test_sweep_stream_break_early():
-    lines = ndjson(segment(0, 4.400e9, 4.424e9), segment(1, 4.424e9, 4.448e9),
-                   end(True, 2))
-    resp = FakeResponse(lines=lines)
-    with FakeGet(resp):
-        with warnings.catch_warnings():
+def _two_windows():
+    return FakeResponse(lines=ndjson(segment(0, 4.400e9, 4.424e9),
+                                     segment(1, 4.424e9, 4.448e9), end(True, 2)))
+
+
+def test_sweep_stream_break_closes_connection():
+    resp = _two_windows()
+    gc.disable()   # break alone must close it, without the cyclic collector
+    try:
+        with FakeGet(resp), warnings.catch_warnings():
+            warnings.simplefilter("error")
+            for w in radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, doBlock=False):
+                break
+        assert resp.closed
+    finally:
+        gc.enable()
+
+
+def test_sweep_stream_break_closes_named_stream():
+    resp = _two_windows()
+    gc.disable()
+    try:
+        with FakeGet(resp), warnings.catch_warnings():
             warnings.simplefilter("error")
             stream = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, doBlock=False)
             for w in stream:
                 break
-            stream._iter.close()   # what the garbage collector would do
-    assert len(stream.results) == 1 and stream.complete is None
+        assert resp.closed
+        assert len(stream.results) == 1 and stream.complete is None
+    finally:
+        gc.enable()
+
+
+def test_sweep_stream_iterates_once():
+    with FakeGet(_two_windows()):
+        stream = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, doBlock=False)
+        assert len(list(stream)) == 2
+    try:
+        iter(stream)
+    except RuntimeError as exc:
+        assert "once" in str(exc)
+    else:
+        raise AssertionError("no RuntimeError")
+    assert len(stream.results) == 2 and stream.complete is True
+
+
+def test_sweep_stream_close_without_iterating():
+    resp = _two_windows()
+    with FakeGet(resp):
+        stream = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, doBlock=False)
+    assert not resp.closed
+    stream.close()
     assert resp.closed
+
+
+def test_cut_off_line_keeps_windows():
+    lines = ndjson(segment(0, 4.400e9, 4.424e9)) + ['{"type": "segm']
+    with FakeGet(FakeResponse(lines=lines)) as get:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9)
+    assert len(caught) == 1 and get.response.closed
+    assert len(result) == 1 and result.complete is False and result.segments == 1
+    assert "unreadable line" in result.error
+
+
+def test_cut_off_line_strict_raises():
+    lines = ndjson(segment(0, 4.400e9, 4.424e9)) + ['{"type": "segm']
+    with FakeGet(FakeResponse(lines=lines)):
+        try:
+            radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, strict=True)
+        except radiohound.SweepIncomplete as exc:
+            assert len(exc.results) == 1 and "unreadable line" in exc.error
+        else:
+            raise AssertionError("no SweepIncomplete")
 
 
 # --- node status -----------------------------------------------------------

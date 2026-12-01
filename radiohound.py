@@ -151,6 +151,7 @@ class SweepStream:
     Iterate to get each window's ScanResult as it arrives. Can be iterated
     once. After iteration finishes, .complete, .error and .segments are set
     (they stay None if you break out early); .results holds every window so far.
+    Breaking out of a for loop closes the connection; close() does it explicitly.
     """
 
     def __init__(self, response, strict):
@@ -160,10 +161,18 @@ class SweepStream:
         self.segments = None
         self._response = response
         self._strict = strict
-        self._iter = self._run()
+        self._started = False
 
     def __iter__(self):
-        return self._iter
+        if self._started:
+            raise RuntimeError("a SweepStream can only be iterated once; see .results")
+        self._started = True
+        # Don't store this on self: the cycle would keep the connection open after a break.
+        return self._run()
+
+    def close(self):
+        """Close the connection, e.g. if you won't iterate."""
+        self._response.close()
 
     def _run(self):
         ended = False
@@ -171,7 +180,11 @@ class SweepStream:
             for line in self._response.iter_lines():
                 if not line:
                     continue
-                msg = json.loads(line)
+                try:
+                    msg = json.loads(line)
+                except ValueError as exc:
+                    self.error = f"unreadable line in the stream ({exc})"
+                    break
                 if msg["type"] == "segment":
                     result = ScanResult(msg["result"])
                     self.results.append(result)
