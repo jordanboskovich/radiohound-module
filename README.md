@@ -7,24 +7,22 @@ dashboard and hand-rolled MQTT as the way to run experiments.
 
 Owner: Jordan Boskovich · RadioHound STRAND, Fall 2026.
 
-## Status (Nov 17, 2026)
+## Status (Dec 1, 2026)
 
-The module is written against the **new API** (radiohound_app branch
-`api_function_specs`), which is **not deployed yet**. The server at
-`radiohound2.ee.nd.edu` still runs the old API, so `scan()`, `raw()` and
-`sweep()` will fail against it until Randy deploys. Offline tests
-(`test_radiohound.py`) pass; live testing comes after the deploy.
+The module is written against the **new API** (radiohound_app PR #1, merged
+Nov 24), which is live at `radiohound2.ee.nd.edu`. Offline tests
+(`test_radiohound.py`) pass; testing against real nodes is next.
 
-New in this version: span scans, raw time-domain captures, and
-server-stepped sweeps (streamed or node-stitched). All frequencies are Hz.
+Supports zero-span and band scans, raw time-domain captures, and sweeps
+stepped by the server or the node. All frequencies are Hz.
 
 ## Files
 
 - [radiohound.py](radiohound.py) — the module:
   - `scan()` — one periodogram: zero-span, `freq` + `span`, or `fmin` + `fmax`
   - `raw()` — time-domain samples, returned as a `RawResult`
-  - `sweep()` — cover a band window by window (streamed), or node-stitched
-    with `fast=True`
+  - `sweep()` — cover a band: streamed window by window
+    (`stepping="server"`, default) or node-stitched (`stepping="node"`)
   - `join_windows()` — join sweep windows into one pair of arrays
   - `get_node()`, `is_online()`, `nodestats()` — node status and capabilities
 - [test_radiohound.py](test_radiohound.py) — offline tests with a fake
@@ -93,10 +91,21 @@ print("complete:", result.complete, "windows:", len(result))
 freqs, power = join_windows(result)
 ```
 
-**7. Fast sweep: the node steps and stitches, one result**
+**7. Node-stepped sweep: faster, one stitched result**
 ```python
-r = sweep(MAC, fmin=4.4e9, fmax=4.448e9, fast=True, timeout=20)
+r = sweep(MAC, fmin=4.4e9, fmax=4.448e9, stepping="node", timeout=20)
 ```
+
+The node does the scanning and FFT in both modes. `stepping` picks who
+moves it from window to window:
+
+| | `stepping="server"` (default) | `stepping="node"` |
+|---|---|---|
+| Returns | one result per window, live with `doBlock=False` | one stitched `ScanResult` |
+| `timeout` covers | each window | the whole band |
+| On failure | keeps earlier windows and warns; raises if `strict=True` | `HTTPError` (504), no data |
+| `doBlock`, `strict` | apply | ignored |
+| Best for | live plots, stopping early, long runs | speed |
 
 **8. Tag repeated measurements with `batch` (e.g. a gain series)**
 ```python
@@ -120,13 +129,13 @@ except requests.exceptions.HTTPError as e:
 
 Notes:
 
-- `timeout` is whole seconds. For `scan()` and `sweep(fast=True)` it covers
-  the whole request, so raise it for wide bands; for a streamed `sweep()`
-  it applies per window.
-- A streamed sweep stops at the first failed window and keeps the earlier
-  ones. By default you get a warning and the partial result
+- `timeout` is whole seconds. For `scan()` and `sweep(stepping="node")` it
+  covers the whole request, so raise it for wide bands; for a server-stepped
+  `sweep()` it applies per window.
+- A server-stepped sweep stops at the first failed window and keeps the
+  earlier ones. By default you get a warning and the partial result
   (`result.complete` is `False`); `strict=True` raises `SweepIncomplete`
-  instead.
+  instead. `strict` only applies to server stepping.
 - Node-side rejections (out-of-range frequency, bad `n_samples`) arrive as
   a 504, the same as a node that didn't answer.
 - The units of `raw()` samples are not confirmed yet.

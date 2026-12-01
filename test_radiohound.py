@@ -135,16 +135,37 @@ def test_raw_params():
                               "calibrated": "true", "timeout": 10}
 
 
-def test_sweep_fast_sends_stream_false():
+def test_sweep_node_stepping():
     with FakeGet(FakeResponse(periodogram(4.4e9, 4.448e9))) as get:
-        r = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, fast=True, timeout=20)
+        r = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, stepping="node",
+                             timeout=20)
     call = get.calls[0]
     assert call["url"] == f"{radiohound.BASE_URL}/scan/{MAC}/sweep"
     assert call["params"] == {"fmin": 4.4e9, "fmax": 4.448e9, "timeout": 20,
-                              "stream": "false"}
+                              "stepping": "node"}
     assert call["timeout"] == 25
     assert "stream" not in call          # plain request, not a streamed read
     assert isinstance(r, radiohound.ScanResult)
+
+
+def test_node_stepping_ignores_strict_and_doblock():
+    with FakeGet(FakeResponse(periodogram(4.4e9, 4.448e9))):
+        r = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, stepping="node",
+                             strict=True, doBlock=False)
+    assert isinstance(r, radiohound.ScanResult)
+
+
+def test_node_stepping_failure_raises_http_error():
+    for strict in (False, True):
+        resp = FakeResponse({"detail": "Node did not respond in time"}, status=504)
+        with FakeGet(resp):
+            try:
+                radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9,
+                                 stepping="node", strict=strict)
+            except requests.exceptions.HTTPError as exc:
+                assert "504" in str(exc)
+            else:
+                raise AssertionError("no HTTPError")
 
 
 # --- decoding --------------------------------------------------------------
@@ -202,7 +223,7 @@ def test_complete_sweep():
             warnings.simplefilter("error")
             result = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9)
     call = get.calls[0]
-    assert call["params"]["stream"] == "true"
+    assert call["params"]["stepping"] == "server"
     assert call["stream"] is True
     assert call["timeout"] == (radiohound.CONNECT_TIMEOUT, 15)
     assert isinstance(result, radiohound.SweepResult) and len(result) == 2

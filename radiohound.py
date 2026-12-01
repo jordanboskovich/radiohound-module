@@ -1,7 +1,6 @@
 """
-radiohound -- built against Randy's API on the radiohound_app branch
-api_function_specs (Nov 2026; not deployed yet). All frequencies are Hz,
-in requests and responses.
+radiohound -- built against Randy's API (radiohound_app master, Nov 2026).
+All frequencies are Hz, in requests and responses.
 """
 
 import base64
@@ -275,28 +274,31 @@ def raw(mac_address, freq, gain=None, n_samples=None, calibrated=None,
 
 
 def sweep(mac_address, fmin=None, fmax=None, freq=None, span=None, gain=None,
-          rbw=None, batch=None, doBlock=True, fast=False, strict=False,
+          rbw=None, batch=None, doBlock=True, stepping="server", strict=False,
           base_url=BASE_URL, timeout=10):
     """
-    Cover a band (fmin + fmax, or freq + span, in Hz). The server steps
-    through it one capture window at a time.
+    Cover a band (fmin + fmax, or freq + span, in Hz). The node scans and
+    FFTs either way; stepping picks who moves it from window to window.
 
-    fast=False (default): windows are streamed back as they are captured.
+    stepping="server" (default): windows are streamed back as they are captured.
         doBlock=True  -> SweepResult (a list of ScanResults) once done
         doBlock=False -> SweepStream; iterate it to get each window live
         timeout is per window. The sweep stops at the first failed window;
         earlier windows are kept. If it stops early, a warning is issued,
         or with strict=True, SweepIncomplete (carrying .results) is raised.
-    fast=True: the node steps and stitches; returns one ScanResult. timeout
-        covers the whole band, and a failure returns no data (504).
+    stepping="node": faster. The node steps and stitches; returns one
+        ScanResult, same as scan() over the band. timeout covers the whole
+        band, and a failure always raises HTTPError (504) with no data.
+        doBlock and strict are ignored: there are no partial results.
+    Any other stepping is rejected by the server (422 HTTPError).
 
     Errors before the first window (unknown node, bad params, probe scan
     timed out) are raised as HTTPError in both modes, when sweep() is called.
     """
     url = f"{base_url}/scan/{mac_address}/sweep"
     params = _query(fmin=fmin, fmax=fmax, freq=freq, span=span, gain=gain,
-                    rbw=rbw, batch=batch, timeout=timeout, stream=not fast)
-    if fast:
+                    rbw=rbw, batch=batch, timeout=timeout, stepping=stepping)
+    if stepping == "node":
         return ScanResult(_get_json(url, params, _http_wait(timeout)))
 
     # The read timeout applies between chunks: covers the probe and each window.
@@ -331,7 +333,7 @@ def join_windows(results):
     dropped when it matches the previous window's last frequency (within
     1 Hz, for float rounding; bins are kHz apart). Array joining only: no
     overlap handling, no trimming to the requested band, no level matching.
-    For a node-stitched spectrum, use sweep(..., fast=True) instead.
+    For a node-stitched spectrum, use sweep(..., stepping="node") instead.
     """
     freq_parts, data_parts = [], []
     last = None
