@@ -1,6 +1,6 @@
 """
 radiohound -- built to talk to API in radiohound_app 
-All frequencies are Hz, in requests and responses.
+Request frequencies (freq, span, fmin, fmax) are MHz; rbw and all results are Hz.
 """
 
 import base64
@@ -19,6 +19,9 @@ HTTP_MARGIN = 3
 
 # Seconds to open the connection for a streamed sweep; our own pick.
 CONNECT_TIMEOUT = 5
+
+# Request frequencies above this (MHz) are taken to be Hz by mistake: 100 GHz.
+MAX_MHZ = 1e5
 
 
 # --- HTTP helpers ------------------------------------------------------------
@@ -57,6 +60,14 @@ def _get_json(url, params=None, timeout=10):
     if isinstance(body, dict) and "detail" in body:
         _raise_api_error(resp)
     return body
+
+
+def _check_mhz(**freqs):
+    """Raise ValueError if a request frequency looks like Hz instead of MHz."""
+    for name, value in freqs.items():
+        if value is not None and value > MAX_MHZ:
+            raise ValueError(f"{name}={value:g}: request frequencies are now MHz "
+                             f"(e.g. freq=915, not 915e6)")
 
 
 def _http_wait(timeout):
@@ -252,7 +263,8 @@ def nodestats(mac_address, base_url=BASE_URL, timeout=10):
 def scan(mac_address, freq=None, span=None, fmin=None, fmax=None, gain=None,
          rbw=None, batch=None, base_url=BASE_URL, timeout=10):
     """
-    One periodogram as a ScanResult. Frequencies in Hz. Give one of:
+    One periodogram as a ScanResult. freq/span/fmin/fmax in MHz; rbw and
+    results in Hz. Give one of:
       freq             zero-span: the node's native window centered on freq
       freq + span      freq +/- span/2, stitched on the node
       fmin + fmax      as given, stitched on the node
@@ -263,6 +275,7 @@ def scan(mac_address, freq=None, span=None, fmin=None, fmax=None, gain=None,
         batch is a tag echoed back in result.batch.
     timeout: whole seconds for the whole request; raise it for wide spans.
     """
+    _check_mhz(freq=freq, span=span, fmin=fmin, fmax=fmax)
     params = _query(freq=freq, span=span, fmin=fmin, fmax=fmax, gain=gain,
                     rbw=rbw, batch=batch, timeout=timeout)
     return ScanResult(_get_json(f"{base_url}/scan/{mac_address}", params,
@@ -272,13 +285,15 @@ def scan(mac_address, freq=None, span=None, fmin=None, fmax=None, gain=None,
 def raw(mac_address, freq, gain=None, n_samples=None, calibrated=None,
         batch=None, base_url=BASE_URL, timeout=10):
     """
-    Raw time-domain samples centered on freq (Hz), as a RawResult.
+    Raw time-domain samples centered on freq (MHz), as a RawResult.
+    center_frequency in the result is Hz.
 
     n_samples: defaults to the node's own default.
     calibrated: server default False.
     Out-of-range freq or n_samples is rejected on the node and arrives as
     a 504 HTTPError, same as a node that didn't answer.
     """
+    _check_mhz(freq=freq)
     params = _query(freq=freq, gain=gain, n_samples=n_samples,
                     calibrated=calibrated, batch=batch, timeout=timeout)
     return RawResult(_get_json(f"{base_url}/scan/{mac_address}/raw", params,
@@ -289,8 +304,9 @@ def sweep(mac_address, fmin=None, fmax=None, freq=None, span=None, gain=None,
           rbw=None, batch=None, doBlock=True, stepping="server", strict=False,
           base_url=BASE_URL, timeout=10):
     """
-    Cover a band (fmin + fmax, or freq + span, in Hz). The node scans and
-    FFTs either way; stepping picks who moves it from window to window.
+    Cover a band (fmin + fmax, or freq + span, in MHz); rbw and results are
+    Hz. The node scans and FFTs either way; stepping picks who moves it from
+    window to window.
 
     stepping="server" (default): windows are streamed back as they are captured.
         doBlock=True  -> SweepResult (a list of ScanResults) once done
@@ -307,6 +323,7 @@ def sweep(mac_address, fmin=None, fmax=None, freq=None, span=None, gain=None,
     Errors before the first window (unknown node, bad params, probe scan
     timed out) are raised as HTTPError in both modes, when sweep() is called.
     """
+    _check_mhz(freq=freq, span=span, fmin=fmin, fmax=fmax)
     url = f"{base_url}/scan/{mac_address}/sweep"
     params = _query(fmin=fmin, fmax=fmax, freq=freq, span=span, gain=gain,
                     rbw=rbw, batch=batch, timeout=timeout, stepping=stepping)
@@ -363,6 +380,7 @@ def join_windows(results):
 
 
 if __name__ == "__main__":
+    # python3 radiohound.py <mac> <freq_mhz>
     import sys
     result = scan(sys.argv[1], freq=float(sys.argv[2]))
     print(result)

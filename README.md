@@ -6,14 +6,18 @@ Wireless Institute.
 
 Owner: Jordan Boskovich · RadioHound STRAND, Fall 2026.
 
-## Status (Dec 1, 2026)
+## Status (Dec 8, 2026)
 
 The module is written against the **new API** (radiohound_app PR #1, merged
 Nov 24), which is live at `radiohound2.ee.nd.edu`. Offline tests
 (`test_radiohound.py`) pass; testing against real nodes is next.
 
+Since radiohound_app `9542f75` (Dec 2), the API takes request frequencies
+(`freq`, `span`, `fmin`, `fmax`) in **MHz**; `rbw` and every result
+(`.frequencies`, `metadata`, `center_frequency`) are still **Hz**.
+
 Supports zero-span and band scans, raw time-domain captures, and sweeps
-stepped by the server or the node. All frequencies are Hz.
+stepped by the server or the node.
 
 ## Files
 
@@ -53,20 +57,20 @@ if not is_online(MAC):
 
 **2. Quick look at one frequency (zero-span, the node's native window)**
 ```python
-r = scan(MAC, freq=915e6)            # Hz; about 24 MHz around 915 MHz on this node
+r = scan(MAC, freq=915)              # MHz; about 24 MHz around 915 MHz on this node
 plt.plot(r.frequencies / 1e6, 10 * np.log10(r.data) + 30)   # data is watts per bin -> dBm
 plt.xlabel("MHz"); plt.ylabel("dBm"); plt.show()
 ```
 
 **3. One spectrum of a whole band, stitched on the node**
 ```python
-r = scan(MAC, fmin=902e6, fmax=928e6, timeout=20)   # or freq=915e6, span=26e6
-print(r.data.size, "bins from", r.metadata["fmin"], "to", r.metadata["fmax"])
+r = scan(MAC, fmin=902, fmax=928, timeout=20)   # or freq=915, span=26
+print(r.data.size, "bins from", r.metadata["fmin"], "to", r.metadata["fmax"])   # Hz
 ```
 
 **4. Raw time-domain capture, saved for offline processing**
 ```python
-cap = raw(MAC, freq=915e6, n_samples=65536)
+cap = raw(MAC, freq=915, n_samples=65536)
 np.save("capture_915MHz.npy", cap.samples)
 print(cap.sample_rate, cap.metadata["capture_duration_s"])
 ```
@@ -74,7 +78,7 @@ print(cap.sample_rate, cap.metadata["capture_duration_s"])
 **5. Streaming sweep: plot live, stop early when a signal shows up**
 ```python
 threshold_w = 1e-9
-for w in sweep(MAC, fmin=2.4e9, fmax=2.5e9, doBlock=False):
+for w in sweep(MAC, fmin=2400, fmax=2500, doBlock=False):
     plt.plot(w.frequencies / 1e6, w.data); plt.pause(0.01)
     if w.data.max() > threshold_w:
         print("signal near", w.frequencies[w.data.argmax()] / 1e6, "MHz")
@@ -83,14 +87,14 @@ for w in sweep(MAC, fmin=2.4e9, fmax=2.5e9, doBlock=False):
 
 **6. Full sweep, then join the windows into one spectrum**
 ```python
-result = sweep(MAC, fmin=4.4e9, fmax=4.448e9)        # warns if any window failed
+result = sweep(MAC, fmin=4400, fmax=4448)        # warns if any window failed
 print("complete:", result.complete, "windows:", len(result))
 freqs, power = join_windows(result)
 ```
 
 **7. Node-stepped sweep: faster, one stitched result**
 ```python
-r = sweep(MAC, fmin=4.4e9, fmax=4.448e9, stepping="node", timeout=20)
+r = sweep(MAC, fmin=4400, fmax=4448, stepping="node", timeout=20)
 ```
 
 The node does the scanning and FFT in both modes. `stepping` picks who
@@ -108,7 +112,7 @@ moves it from window to window:
 ```python
 results = {}
 for batch, gain in enumerate([0, 3, 6, 9]):
-    r = scan(MAC, freq=915e6, gain=gain, batch=batch)
+    r = scan(MAC, freq=915, gain=gain, batch=batch)
     results[gain] = r
     assert r.batch == batch       # echoed back by the node
 ```
@@ -116,7 +120,7 @@ for batch, gain in enumerate([0, 3, 6, 9]):
 **9. Error handling for long unattended runs**
 ```python
 try:
-    result = sweep(MAC, fmin=400e6, fmax=1.7e9, strict=True)
+    result = sweep(MAC, fmin=400, fmax=1700, strict=True)
 except SweepIncomplete as e:
     print("sweep stopped early:", e.error)
     result = e.results            # keep what was captured
@@ -135,6 +139,8 @@ Notes:
   instead. `strict` only applies to server stepping.
 - Node-side rejections (out-of-range frequency, bad `n_samples`) arrive as
   a 504, the same as a node that didn't answer.
+- Request frequencies above 1e5 (100 GHz in MHz) raise `ValueError` before
+  any request, since they are almost certainly Hz (`freq=915e6` instead of `915`).
 - The units of `raw()` samples are not confirmed yet.
 
 ## Requirements

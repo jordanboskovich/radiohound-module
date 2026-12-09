@@ -109,40 +109,40 @@ def end(complete, segments, error=None):
 
 # --- params sent -----------------------------------------------------------
 
-def test_scan_sends_hz_and_omits_none():
+def test_scan_sends_mhz_and_omits_none():
     with FakeGet(FakeResponse(periodogram(903e6, 927e6))) as get:
-        radiohound.scan(MAC, freq=915e6)
+        radiohound.scan(MAC, freq=915)
     call = get.calls[0]
     assert call["url"] == f"{radiohound.BASE_URL}/scan/{MAC}"
-    assert call["params"] == {"freq": 915e6, "timeout": 10}
+    assert call["params"] == {"freq": 915, "timeout": 10}
     assert call["timeout"] == 10 + radiohound.SERVER_GRACE + radiohound.HTTP_MARGIN
 
 
 def test_scan_band_params():
     with FakeGet(FakeResponse(periodogram(902e6, 928e6))) as get:
-        radiohound.scan(MAC, fmin=902e6, fmax=928e6, gain=3, rbw=11718.75,
+        radiohound.scan(MAC, fmin=902, fmax=928, gain=3, rbw=11718.75,
                    batch=2, timeout=20)
-    assert get.calls[0]["params"] == {"fmin": 902e6, "fmax": 928e6, "gain": 3,
+    assert get.calls[0]["params"] == {"fmin": 902, "fmax": 928, "gain": 3,
                                       "rbw": 11718.75, "batch": 2, "timeout": 20}
     assert get.calls[0]["timeout"] == 25
 
 
 def test_raw_params():
     with FakeGet(FakeResponse(raw_payload())) as get:
-        radiohound.raw(MAC, freq=915e6, n_samples=8, calibrated=True)
+        radiohound.raw(MAC, freq=915, n_samples=8, calibrated=True)
     call = get.calls[0]
     assert call["url"] == f"{radiohound.BASE_URL}/scan/{MAC}/raw"
-    assert call["params"] == {"freq": 915e6, "n_samples": 8,
+    assert call["params"] == {"freq": 915, "n_samples": 8,
                               "calibrated": "true", "timeout": 10}
 
 
 def test_sweep_node_stepping():
     with FakeGet(FakeResponse(periodogram(4.4e9, 4.448e9))) as get:
-        r = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, stepping="node",
+        r = radiohound.sweep(MAC, fmin=4400, fmax=4448, stepping="node",
                              timeout=20)
     call = get.calls[0]
     assert call["url"] == f"{radiohound.BASE_URL}/scan/{MAC}/sweep"
-    assert call["params"] == {"fmin": 4.4e9, "fmax": 4.448e9, "timeout": 20,
+    assert call["params"] == {"fmin": 4400, "fmax": 4448, "timeout": 20,
                               "stepping": "node"}
     assert call["timeout"] == 25
     assert "stream" not in call          # plain request, not a streamed read
@@ -151,7 +151,7 @@ def test_sweep_node_stepping():
 
 def test_node_stepping_ignores_strict_and_doblock():
     with FakeGet(FakeResponse(periodogram(4.4e9, 4.448e9))):
-        r = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, stepping="node",
+        r = radiohound.sweep(MAC, fmin=4400, fmax=4448, stepping="node",
                              strict=True, doBlock=False)
     assert isinstance(r, radiohound.ScanResult)
 
@@ -161,7 +161,7 @@ def test_node_stepping_failure_raises_http_error():
         resp = FakeResponse({"detail": "Node did not respond in time"}, status=504)
         with FakeGet(resp):
             try:
-                radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9,
+                radiohound.sweep(MAC, fmin=4400, fmax=4448,
                                  stepping="node", strict=strict)
             except requests.exceptions.HTTPError as exc:
                 assert "504" in str(exc)
@@ -173,7 +173,7 @@ def test_node_stepping_failure_raises_http_error():
 
 def test_scan_result_decoding():
     with FakeGet(FakeResponse(periodogram(100e6, 104e6, batch=4))):
-        r = radiohound.scan(MAC, freq=102e6)
+        r = radiohound.scan(MAC, freq=102)
     assert numpy.allclose(r.data, numpy.arange(1, 6) * 1e-12)
     assert numpy.allclose(r.frequencies, [100e6, 101e6, 102e6, 103e6, 104e6])
     assert r.batch == 4 and r.gps_lock is True
@@ -181,7 +181,7 @@ def test_scan_result_decoding():
 
 def test_raw_result_decoding():
     with FakeGet(FakeResponse(raw_payload(n=8))):
-        cap = radiohound.raw(MAC, freq=915e6)
+        cap = radiohound.raw(MAC, freq=915)
     assert numpy.allclose(cap.samples, numpy.linspace(-1, 1, 8))
     assert numpy.allclose(cap.times, numpy.arange(8) / 48e6)
     assert cap.batch == 7 and cap.gain == 3 and cap.gps_lock is False
@@ -194,7 +194,7 @@ def test_raw_result_decoding():
 def test_api_error_carries_detail():
     with FakeGet(FakeResponse({"detail": "Node not found"}, status=404)):
         try:
-            radiohound.scan("nope", freq=915e6)
+            radiohound.scan("nope", freq=915)
         except requests.exceptions.HTTPError as exc:
             assert "404" in str(exc) and "Node not found" in str(exc)
         else:
@@ -222,7 +222,7 @@ def test_complete_sweep():
     with FakeGet(FakeResponse(lines=lines)) as get:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            result = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9)
+            result = radiohound.sweep(MAC, fmin=4400, fmax=4448)
     call = get.calls[0]
     assert call["params"]["stepping"] == "server"
     assert call["stream"] is True
@@ -238,7 +238,7 @@ def test_incomplete_sweep_warns():
     with FakeGet(FakeResponse(lines=lines)):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            result = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9)
+            result = radiohound.sweep(MAC, fmin=4400, fmax=4448)
     assert len(caught) == 1 and "Node did not respond" in str(caught[0].message)
     assert len(result) == 1 and result.complete is False
     assert result.error == "Node did not respond"
@@ -248,7 +248,7 @@ def test_incomplete_sweep_strict_raises():
     lines = ndjson(segment(0, 4.400e9, 4.424e9), end(False, 1, "Node did not respond"))
     with FakeGet(FakeResponse(lines=lines)):
         try:
-            radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, strict=True)
+            radiohound.sweep(MAC, fmin=4400, fmax=4448, strict=True)
         except radiohound.SweepIncomplete as exc:
             assert len(exc.results) == 1
             assert isinstance(exc.results[0], radiohound.ScanResult)
@@ -262,7 +262,7 @@ def test_stream_without_end_line():
     with FakeGet(FakeResponse(lines=lines)):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            result = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9)
+            result = radiohound.sweep(MAC, fmin=4400, fmax=4448)
     assert len(caught) == 1
     assert result.complete is False and len(result) == 1
     assert "end line" in result.error
@@ -273,7 +273,7 @@ def test_connection_dropped_mid_stream():
     lines.append(requests.exceptions.ChunkedEncodingError("reset"))
     with FakeGet(FakeResponse(lines=lines)):
         try:
-            radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, strict=True)
+            radiohound.sweep(MAC, fmin=4400, fmax=4448, strict=True)
         except radiohound.SweepIncomplete as exc:
             assert len(exc.results) == 1 and "connection lost" in exc.error
         else:
@@ -284,7 +284,7 @@ def test_sweep_stream_yields_live():
     lines = ndjson(segment(0, 4.400e9, 4.424e9), segment(1, 4.424e9, 4.448e9),
                    end(True, 2))
     with FakeGet(FakeResponse(lines=lines)):
-        stream = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, doBlock=False)
+        stream = radiohound.sweep(MAC, fmin=4400, fmax=4448, doBlock=False)
         assert isinstance(stream, radiohound.SweepStream) and stream.complete is None
         seen = [w for w in stream]
     assert len(seen) == 2 and stream.results == seen
@@ -302,7 +302,7 @@ def test_sweep_stream_break_closes_connection():
     try:
         with FakeGet(resp), warnings.catch_warnings():
             warnings.simplefilter("error")
-            for w in radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, doBlock=False):
+            for w in radiohound.sweep(MAC, fmin=4400, fmax=4448, doBlock=False):
                 break
         assert resp.closed
     finally:
@@ -315,7 +315,7 @@ def test_sweep_stream_break_closes_named_stream():
     try:
         with FakeGet(resp), warnings.catch_warnings():
             warnings.simplefilter("error")
-            stream = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, doBlock=False)
+            stream = radiohound.sweep(MAC, fmin=4400, fmax=4448, doBlock=False)
             for w in stream:
                 break
         assert resp.closed
@@ -326,7 +326,7 @@ def test_sweep_stream_break_closes_named_stream():
 
 def test_sweep_stream_iterates_once():
     with FakeGet(_two_windows()):
-        stream = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, doBlock=False)
+        stream = radiohound.sweep(MAC, fmin=4400, fmax=4448, doBlock=False)
         assert len(list(stream)) == 2
     try:
         iter(stream)
@@ -340,7 +340,7 @@ def test_sweep_stream_iterates_once():
 def test_sweep_stream_close_without_iterating():
     resp = _two_windows()
     with FakeGet(resp):
-        stream = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, doBlock=False)
+        stream = radiohound.sweep(MAC, fmin=4400, fmax=4448, doBlock=False)
     assert not resp.closed
     stream.close()
     assert resp.closed
@@ -351,7 +351,7 @@ def test_cut_off_line_keeps_windows():
     with FakeGet(FakeResponse(lines=lines)) as get:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            result = radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9)
+            result = radiohound.sweep(MAC, fmin=4400, fmax=4448)
     assert len(caught) == 1 and get.response.closed
     assert len(result) == 1 and result.complete is False and result.segments == 1
     assert "unreadable line" in result.error
@@ -361,7 +361,7 @@ def test_cut_off_line_strict_raises():
     lines = ndjson(segment(0, 4.400e9, 4.424e9)) + ['{"type": "segm']
     with FakeGet(FakeResponse(lines=lines)):
         try:
-            radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, strict=True)
+            radiohound.sweep(MAC, fmin=4400, fmax=4448, strict=True)
         except radiohound.SweepIncomplete as exc:
             assert len(exc.results) == 1 and "unreadable line" in exc.error
         else:
@@ -393,6 +393,31 @@ def test_join_windows_keeps_gap():
     b = radiohound.ScanResult(periodogram(105e6, 109e6))
     freqs, _ = radiohound.join_windows([a, b])
     assert freqs.size == 10
+
+
+# --- MHz guard -------------------------------------------------------------
+
+def test_guard_rejects_hz_without_http_call():
+    calls = [lambda: radiohound.scan(MAC, freq=915e6),
+             lambda: radiohound.scan(MAC, fmin=902, fmax=928e6),
+             lambda: radiohound.raw(MAC, freq=915e6),
+             lambda: radiohound.sweep(MAC, freq=915, span=26e6),
+             lambda: radiohound.sweep(MAC, fmin=4.4e9, fmax=4.448e9, stepping="node")]
+    for call in calls:
+        with FakeGet(FakeResponse(periodogram(903e6, 927e6))) as get:
+            try:
+                call()
+            except ValueError as exc:
+                assert "MHz" in str(exc)
+            else:
+                raise AssertionError("no ValueError")
+        assert get.calls == []
+
+
+def test_fractional_mhz_sent_as_given():
+    with FakeGet(FakeResponse(periodogram(433.8e6, 434.04e6))) as get:
+        radiohound.scan(MAC, freq=433.92)
+    assert get.calls[0]["params"]["freq"] == 433.92
 
 
 if __name__ == "__main__":
